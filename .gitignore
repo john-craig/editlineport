@@ -1,0 +1,46 @@
+# Build artifacts
+*.o
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+
+# Build directories
+build/
+builddir/
+.build/
+dist/
+*.egg-info/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Test artifacts
+*.log
+*.trs
+test-suite.log
+
+# Autotools artifacts
+autom4te.cache/
+config.h
+config.h.in
+config.log
+config.status
+configure
+Makefile
+Makefile.in
+.deps/
+.libs/
+libtool
+stamp-h1
+
+# zopen artifacts
+.env
+*.zopen

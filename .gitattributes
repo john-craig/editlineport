@@ -1,0 +1,26 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# Source code
+*.c text
+*.h text
+*.sh text
+
+# Documentation
+*.md text
+*.txt text
+LICENSE text
+README text
+
+# Build files
+Makefile text
+*.mk text
+configure text
+*.ac text
+*.am text
+*.in text
+
+# Binary files
+*.a binary
+*.so binary
+*.o binary

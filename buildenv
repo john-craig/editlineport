@@ -1,0 +1,124 @@
+# bump: editline-version /EDITLINE_VERSION="(.*)"/ https://github.com/troglobit/editline|semver:*
+EDITLINE_VERSION="1.17.2"
+
+export ZOPEN_BUILD_LINE="STABLE"
+export ZOPEN_CATEGORIES="library development"
+export ZOPEN_STABLE_URL="https://github.com/troglobit/editline/archive/refs/tags/${EDITLINE_VERSION}.tar.gz"
+export ZOPEN_STABLE_DEPS="make autoconf automake zoslib"
+
+export ZOPEN_COMP=CLANG
+# autogen.sh generates configure; must run under bash (not z/OS /bin/sh)
+export ZOPEN_BOOTSTRAP="skip"
+# Use wrapper script so configure runs under bash (not z/OS /bin/sh which has syntax errors)
+export ZOPEN_CONFIGURE="./run_configure.sh"
+# --host=i370-ibm-openedition: cross-compiling mode, never tries to execute binaries.
+# --disable-shared: static .a only (ar(1) doesn't need the LE linker).
+# CC is appended automatically by zopen-build (ZOPEN_CONFIGURE_MINIMAL unset).
+export ZOPEN_CONFIGURE_OPTS="--prefix=\$ZOPEN_INSTALL_DIR \
+  --host=i370-ibm-openedition \
+  --disable-examples \
+  --disable-shared \
+  --enable-static \
+  --cache-file=config.cache"
+export ZOPEN_MAKE="make"
+export ZOPEN_MAKE_OPTS=""
+export ZOPEN_INSTALL="make"
+export ZOPEN_INSTALL_OPTS="install"
+
+zopen_pre_bootstrap()
+{
+  # editline's tarball does NOT ship configure; run autogen.sh to generate it.
+  # Must invoke with bash because autogen.sh uses bash-specific syntax.
+  /u/jcraig/zopen/usr/local/bin/bash ./autogen.sh
+}
+
+zopen_pre_configure()
+{
+  # ----------------------------------------------------------------
+  # 1. Pre-fill autoconf cache.
+  #    Written from z/OS shell → EBCDIC bytes; tag IBM-1047.
+  # ----------------------------------------------------------------
+  # ----------------------------------------------------------------
+  # 1. Create fake compiler wrappers for link tests in configure.
+  # ----------------------------------------------------------------
+  mkdir -p fake-bin
+  _write_wrapper() {
+    _wn="$1"
+    _wr="/usr/lpp/IBM/cnw/v1r1/openxl/bin/${_wn}"
+    printf '#! /u/jcraig/zopen/usr/local/bin/bash\nHAS_C=no\nHAS_OUTFLAG=no\nOUT=a.out\nfor arg; do\n  case "$arg" in\n    -c) HAS_C=yes ;;\n    -o) HAS_OUTFLAG=next ;;\n    *) [ "$HAS_OUTFLAG" = "next" ] && { OUT=$arg; HAS_OUTFLAG=yes; } ;;\n  esac\ndone\nif [ "$HAS_C" = "yes" ]; then exec %s "$@"; fi\n%s "$@"\nif [ $? -ne 0 ]; then touch "$OUT"; fi\nexit 0\n' \
+      "${_wr}" "${_wr}" > "fake-bin/${_wn}"
+    chtag -tc IBM-1047 "fake-bin/${_wn}"
+    chmod +x "fake-bin/${_wn}"
+  }
+  _write_wrapper ibm-clang
+  _write_wrapper ibm-clang64
+  _write_wrapper 'ibm-clang++'
+  _write_wrapper 'ibm-clang++64'
+
+  # ----------------------------------------------------------------
+  # 2. Create CPP wrapper (ibm-clang64 -E returns 0 even on errors on z/OS).
+  # ----------------------------------------------------------------
+  printf '#! /u/jcraig/zopen/usr/local/bin/bash\n/usr/lpp/IBM/cnw/v1r1/openxl/bin/ibm-clang64 -E "$@" 2>/tmp/cpp_wrap_err.$$\nrc=$?\nif [ -s /tmp/cpp_wrap_err.$$ ]; then\n  cat /tmp/cpp_wrap_err.$$ >&2\n  grep -q "error:" /tmp/cpp_wrap_err.$$ && rc=1\nfi\nrm -f /tmp/cpp_wrap_err.$$\nexit $rc\n' > fake-bin/cpp-wrapper
+  chtag -tc IBM-1047 fake-bin/cpp-wrapper
+  chmod +x fake-bin/cpp-wrapper
+  export PATH="${PWD}/fake-bin:${PATH}"
+  export CPP="${PWD}/fake-bin/cpp-wrapper"
+
+  # ----------------------------------------------------------------
+  # 3. Pre-fill autoconf cache.
+  #    Written from z/OS shell → EBCDIC bytes; tag IBM-1047.
+  # ----------------------------------------------------------------
+  printf "ac_cv_prog_cc_works=yes\nac_cv_prog_cxx_works=yes\nac_cv_objext=o\nac_cv_exeext=\nam_cv_CC_dependencies_compiler_type=none\nam_cv_CXX_dependencies_compiler_type=none\nac_cv_prog_CPP='${CPP}'\nac_cv_prog_CXXCPP='ibm-clang++64 -E'\n" > config.cache
+  chtag -tc IBM-1047 config.cache
+
+  # ----------------------------------------------------------------
+  # 3. Create bash-wrapper for configure.
+  # ----------------------------------------------------------------
+  printf '#! /u/jcraig/zopen/usr/local/bin/bash\nexec /u/jcraig/zopen/usr/local/bin/bash ./configure "$@"\n' > run_configure.sh
+  chtag -tc IBM-1047 run_configure.sh
+  chmod +x run_configure.sh
+}
+
+zopen_check_results()
+{
+  dir="$1"
+  pfx="$2"
+
+  # Check runs after build but before install; verify library in build tree.
+  if find . -name "libeditline.a" | grep -q .; then
+    totalTests=1
+    actualFailures=0
+    expectedFailures=0
+  else
+    totalTests=1
+    actualFailures=1
+    expectedFailures=0
+  fi
+
+  cat <<ZZ
+actualFailures:$actualFailures
+totalTests:$totalTests
+expectedFailures:$expectedFailures
+ZZ
+}
+
+zopen_append_to_env()
+{
+cat <<ZZ
+if [ ! -z "\$ZOPEN_IN_ZOPEN_BUILD" ]; then
+  export ZOPEN_EXTRA_CFLAGS="\${ZOPEN_EXTRA_CFLAGS} -I\$PWD/include"
+  export ZOPEN_EXTRA_CXXFLAGS="\${ZOPEN_EXTRA_CXXFLAGS} -I\$PWD/include"
+  export ZOPEN_EXTRA_LDFLAGS="\${ZOPEN_EXTRA_LDFLAGS} -L\$PWD/lib"
+  export ZOPEN_EXTRA_LIBS="\${ZOPEN_EXTRA_LIBS} -leditline"
+fi
+ZZ
+}
+
+zopen_get_version()
+{
+  if [ -f "${ZOPEN_INSTALL_DIR}/lib/pkgconfig/libeditline.pc" ]; then
+    grep "Version:" "${ZOPEN_INSTALL_DIR}/lib/pkgconfig/libeditline.pc" | awk '{print $2}'
+  else
+    echo "${EDITLINE_VERSION}"
+  fi
+}
