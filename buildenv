@@ -1,4 +1,4 @@
-# bump: editline-version /EDITLINE_VERSION="(.*)"/ https://github.com/troglobit/editline.git|semver:*
+# version source (auto-update disabled — re-validate z/OS patches before re-enabling): https://github.com/troglobit/editline.git
 EDITLINE_VERSION="2.1.0"
 
 export ZOPEN_BUILD_LINE="STABLE"
